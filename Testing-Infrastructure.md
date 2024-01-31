@@ -11,7 +11,7 @@ is in fact an integration test. For cases in which this is problematic, other mo
 `unittest.mock` or `pytest-mocker` in Python, o `gmock` in C++, can be used instead of (and also in addition to)
 `spot_wrapper.testing` to mock Spot SDK APIs directly, in-process.
 
-### Mocks
+# Mocks
 
 Mocking with `spot_wrapper.testing` means mocking [gRPC](https://grpc.io/) services specific to Spot robots. In practice,
 this amounts to subclassing [gRPC servicer](https://grpc.io/docs/languages/python/basics/#server) classes and providing
@@ -251,7 +251,7 @@ For the odd cases in which better control over how the mock is put together is n
 but uses no built-in mock and disables both automatic service specification and tracking by default. Subclasses can enable them using the
 `autospec` and `autotrack` class attributes, respectively.
 
-### Fixtures
+# Fixtures
 
 Fixtures are `pytest.fixture`s built around mocks. Decorating a mock class with the `spot_wrapper.testing.fixture` function turns it into a fixture.
 When requested by a test, the fixture will start a gRPC server in a background thread to serve mocked services for as long as it remains in scope.
@@ -290,7 +290,7 @@ right address and port number is used.
 
 No built-in fixtures are provided, as these are always user-defined.
 
-### Patterns
+# Patterns
 
 The usual pattern for testing using `spot_wrapper.testing` machinery is shown below:
 
@@ -327,7 +327,7 @@ Using `MockSpot` for the fixture takes care of initialization exchanges. User-de
 a mock of its own to enable reuse, can take care of the exchanges that are secondary to (but often required for) the test. The actual
 test is carried out through deferred mock services, tying the flow of gRPC exchanges to the execution path of the test.
 
-### Reference
+# Reference
 
 For further information, refere to the [`spot_wrapper.testing`](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing)
 codebase and documentation.
