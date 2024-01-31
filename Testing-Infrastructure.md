@@ -3,19 +3,19 @@ offers `pytest` compatible machinery to test [Spot SDK](https://github.com/bosto
 
 At its core, this machinery is nothing but mocks and fixtures: mocks of Spot [gRPC](https://grpc.io/) services, and
 fixtures serving those mocks over the wire. This affords complete control over a well-defined interface that spans
-the entire feature set (effectively emulating an Spot robot) at the expense of additional complexity.
+the entire feature set (effectively emulating a Spot robot) at the expense of additional complexity.
 
 **A word of advice**. `spot_wrapper.testing` complexity is not always warranted. A single Spot SDK API can involve
 multiple gRPC service invocations, and Spot SDK documentation is seldom transparent about this. An apparent unit test
 is in fact an integration test. For cases in which this is problematic, other mocking frameworks and utilities, such as
-`unittest.mock` or `pytest-mocker` in Python, o `gmock` in C++, can be used instead of (and also in addition to)
+`unittest.mock` or `pytest-mocker` in Python, or `gmock` in C++, can be used instead of (and also in addition to)
 `spot_wrapper.testing` to mock Spot SDK APIs directly, in-process.
 
 # Mocks
 
 Mocking with `spot_wrapper.testing` means mocking [gRPC](https://grpc.io/) services specific to Spot robots. In practice,
 this amounts to subclassing [gRPC servicer](https://grpc.io/docs/languages/python/basics/#server) classes and providing
-an implementation for each service stub. Aside from implementation specific details -- typically a dummy implementation
+an implementation for each service stub. Aside from implementation-specific details -- typically a dummy implementation
 bearing minimal logic, if any --, this is no different from any other gRPC service implementation, and thus the same
 [semantics and guidelines](https://grpc.io/docs/languages/python/) apply. For instance, mocks must served by a gRPC
 server too.
@@ -53,7 +53,7 @@ if __name__ == "__main__":
 A complete Spot robot can be emulated in this way. It is an arduous path, however. Spot robots are complex machines featuring
 hundreds of services. To alleviate that burden, `spot_wrapper.testing` already provides enough built-in mocks to cover for
 `spot_wrapper.SpotWrapper` initialization. This includes mocks for emergency stop services, leasing services, keep-alive
-services, time synchronization services, and more. Each mock is designed as an standalone component, and multiple mocks
+services, time synchronization services, and more. Each mock is designed as a standalone component, and multiple mocks
 can be aggregated via multiple inheritance, like building blocks of larger, more comprehensive mocks. These mocks can
 naturally coexist with user-defined ones.
 
@@ -156,7 +156,7 @@ def main() -> None:
     mock = MyMockSpot()
     mock.add_to(server)
     server.start()
-    # proceed to mock a sequence of exchanges
+    # Proceed to mock a sequence of exchanges
     mock.RobotCommand.future.fails(grpc.StatusCode.INTERNAL)  # first one will fail
     response = RobotCommandResponse()
     response.status = RobotCommandResponse.Status.STATUS_OK
@@ -198,7 +198,7 @@ def main() -> None:
     with MyMockSpot() as mock:
         mock.add_to(server)
         server.start()
-        server.wait_for_termination()  # no deferred RobotCommand service request will be handled now
+        server.wait_for_termination()  # No deferred RobotCommand service request will be handled now
     # when leaving context, a warning will be issued about pending RobotCommand service requests if any
 
 
