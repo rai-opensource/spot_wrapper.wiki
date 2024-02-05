@@ -2,4 +2,4 @@ Welcome to the spot_wrapper wiki! Here you will find documentation, examples, gu
 
 # Table of Contents
 
-- A primer on Spot [testing infrastructure](Testing-infra) (or how you should be writing integration tests for Spot)
+- A primer on Spot [testing infrastructure](Testing-Infrastructure) (or how you should be writing integration tests for Spot)
