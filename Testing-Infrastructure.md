@@ -1,15 +1,16 @@
-The [`spot_wrapper.testing`](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing) submodule
+The [**`spot_wrapper.testing`**](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing) submodule
 offers `pytest` compatible machinery to test [Spot SDK](https://github.com/boston-dynamics/spot-sdk) usage.
 
-At its core, this machinery is nothing but mocks and fixtures: mocks of Spot [gRPC](https://grpc.io/) services, and
-fixtures serving those mocks over the wire. This affords complete control over a well-defined interface that spans
-the entire feature set (effectively emulating a Spot robot) at the expense of additional complexity.
+At its core, this machinery is nothing but mocks and fixtures: mocks of Spot [gRPC](https://grpc.io) services, and
+[`pytest`](https://docs.pytest.org) fixtures serving those mocks over the wire. This affords complete control over
+a well-defined interface that spans the entire feature set (effectively emulating a Spot robot) at the expense of
+additional complexity, and on the basis of prior `pytest` and `grpc` knowledge.
 
 **A word of advice**. `spot_wrapper.testing` complexity is not always warranted. A single Spot SDK API can involve
 multiple gRPC service invocations, and Spot SDK documentation is seldom transparent about this. An apparent unit test
 is in fact an integration test. For cases in which this is problematic, other mocking frameworks and utilities, such as
 `unittest.mock` or `pytest-mocker` in Python, or `gmock` in C++, can be used instead of (and also in addition to)
-`spot_wrapper.testing` to mock Spot SDK APIs directly, in-process.
+`spot_wrapper.testing` to mock Spot SDK APIs directly.
 
 # Mocks
 
@@ -17,8 +18,9 @@ Mocking with `spot_wrapper.testing` means mocking [gRPC](https://grpc.io/) servi
 this amounts to subclassing [gRPC servicer](https://grpc.io/docs/languages/python/basics/#server) classes and providing
 an implementation for each service stub. Aside from implementation-specific details -- typically a dummy implementation
 bearing minimal logic, if any --, this is no different from any other gRPC service implementation, and thus the same
-[semantics and guidelines](https://grpc.io/docs/languages/python/) apply. For instance, mocks must served by a gRPC
-server too.
+[semantics and guidelines](https://grpc.io/docs/languages/python/) apply.
+
+As an initial example, consider the following `bosdyn.api.RobotIdService` mock implementation.
 
 ```python
 import concurrent.futures
@@ -50,12 +52,16 @@ if __name__ == "__main__":
     main()
 ```
 
-A complete Spot robot can be emulated in this way. It is an arduous path, however. Spot robots are complex machines featuring
-hundreds of services. To alleviate that burden, `spot_wrapper.testing` already provides enough built-in mocks to cover for
-`spot_wrapper.SpotWrapper` initialization. This includes mocks for emergency stop services, leasing services, keep-alive
-services, time synchronization services, and more. Each mock is designed as a standalone component, and multiple mocks
-can be aggregated via multiple inheritance, like building blocks of larger, more comprehensive mocks. These mocks can
-naturally coexist with user-defined ones.
+In the above example, `bosdyn.api.robot_id_service_pb2_grpc.RobotIdServiceServicer` is subclassed to implement the
+`GetRobotId` stub. When run, this script will instantiate a gRPC server over an insecure channel, add a `MockRobotIdService`
+instance to that server, and spin on it until the program is terminated.
+
+By mocking Spot gRPC services in this way, a complete Spot robot can be emulated. It is an arduous path, however. Spot robots
+are complex machines featuring hundreds of services. To alleviate that burden, `spot_wrapper.testing` already provides enough
+built-in mocks to cover for `spot_wrapper.SpotWrapper` initialization. This includes mocks for emergency stop services, leasing
+services, keep-alive services, time synchronization services, and more. Each mock is designed as a standalone component, and
+multiple mocks can be aggregated via multiple inheritance, like building blocks of larger, more comprehensive mocks. These mocks
+can naturally coexist with user-defined ones.
 
 ```python
 import concurrent.futures
@@ -101,10 +107,15 @@ if __name__ == "__main__":
     main()
 ```
 
+In the above example, `MockAnyRobotService` subclasses `bosdyn.api.time_sync_service_pb2_grpc.TimeSyncServiceServicer`
+to implement the `TimeSyncUpdate` stub, but it also subclasses the `MockRobotIdService` and `MockRobotStateService` classes
+that the `spot_wrapper.testing.mocks` subpackage already provides, implementing `GetRobotId`, `GetRobotState`, `GetRobotMetrics`,
+`GetRobotHardwareConfiguration`, and `GetRobotLinkModel` stubs. When run, this script will instantiate a gRPC server over an
+insecure channel, add a `MockAnyRobotService` instance to that server, and spin on it until the program is terminated.
+
 These mocks are seldom used or even referenced explicitly though. Unless one such basic service is under test,
-the `spot_wrapper.testing.mocks.MockSpot` mock is a far more convenient choice. This mock class inherits from all
+the **`spot_wrapper.testing.mocks.MockSpot`** mock is a far more convenient choice. This mock class inherits from all
 gRPC servicer classes that the Spot SDK exposes as well as from all mocks available under `spot_wrapper.testing.mocks`.
-It is thus the natural starting point when writing most tests.
 
 ```python
 import concurrent.futures
@@ -114,14 +125,10 @@ import grpc
 from spot_wrapper.testing.mocks import MockSpot
 
 
-class MyMockSpot(MockSpot):
-    pass
-
-
 def main() -> None:
     server = grpc.server(concurrent.futures.ThreadPoolExecutor(max_workers=10))
     server.add_insecure_port("[::]:50051")
-    mock = MyMockSpot()
+    mock = MockSpot()
     mock.add_to(server)
     server.start()
     server.wait_for_termination()
@@ -146,21 +153,17 @@ from spot_wrapper.testing.mocks import MockSpot
 from bosdyn.api.robot_command_pb2 import RobotCommandResponse
 
 
-class MyMockSpot(MockSpot):
-    pass
-
-
 def main() -> None:
     server = grpc.server(concurrent.futures.ThreadPoolExecutor(max_workers=10))
     server.add_insecure_port("[::]:50051")
-    mock = MyMockSpot()
+    mock = MockSpot()
     mock.add_to(server)
-    server.start()
     # Proceed to mock a sequence of exchanges
     mock.RobotCommand.future.fails(grpc.StatusCode.INTERNAL)  # first one will fail
     response = RobotCommandResponse()
     response.status = RobotCommandResponse.Status.STATUS_OK
     mock.RobotCommand.future.returns(response)  # second one will succeed
+    server.start()
     call = mock.RobotCommand.serve(timeout=5.0)  # third one will be processed here
     assert call is not None
     assert call.request.command.Which("command") == "full_body_command"
@@ -175,10 +178,20 @@ if __name__ == "__main__":
     main()
 ```
 
-As such, instances of `MockSpot` (and `MockSpot` subclasses) cover all Spot services with a mixture of built-in, user-defined,
-and deferred implementations. Note that it is up to the user to handle deferred service requests in a timely manner. Failing
-to do so may result in unexpected and potentially indefinite hangs (e.g. if the Spot SDK is blocked waiting on a service response
-for a service request that was left unhandled).
+In the above example, a `MockSpot` instance is served by a gRPC server. The `RobotCommand` service has been automatically specified,
+thus deferred handling techniques can be used. The first request will fail with an internal error status. The second request will
+succeed, returning a successful response. Future responses are delivered by the deferred method handler on a first-come first-served
+basis when and if the server invokes it upon service request. The third request will be processed in the main thread. The `call`
+object is a proxy to an ongoing service invocation waiting for call resolution (i.e. blocked) in a background thread. No further
+requests will be handled.
+
+**A note about streaming services**. Services that stream request, response, or both are also supported. Streamed requests will be
+(potentially consumable) iterables, and the same goes for streamed responses. Lists and generators fit the description here.
+
+Instances of `MockSpot` (and `MockSpot` subclasses) thus cover all Spot services with a mixture of built-in, user-defined, and deferred
+implementations. Note that it is up to the user to handle deferred service requests in a timely manner. Failing to do so may result
+in unexpected and potentially indefinite hangs (e.g. if the Spot SDK is blocked waiting on a service response for a service request
+that was left unhandled).
 
 ```python
 import concurrent.futures
@@ -188,14 +201,10 @@ import grpc
 from spot_wrapper.testing.mocks import MockSpot
 
 
-class MyMockSpot(MockSpot):
-    pass
-
-
 def main() -> None:
     server = grpc.server(concurrent.futures.ThreadPoolExecutor(max_workers=10))
     server.add_insecure_port("[::]:50051")
-    with MyMockSpot() as mock:
+    with MockSpot() as mock:
         mock.add_to(server)
         server.start()
         server.wait_for_termination()  # No deferred RobotCommand service request will be handled now
@@ -206,10 +215,10 @@ if __name__ == "__main__":
     main()
 ```
 
-`MockSpot` subclasses can also enable _automatic service tracking_ support by setting the `autotrack` class attribute. When `autotrack`
-is `True`, all gRPC service stub implementations, built-in, user-defined, or deferred, will be decorated to track the number of
-calls and all the requests served. Note this can have a substantial impact on memory usage over time. It can also affect streamed
-services timing, as streamed service requests are collected in full before service invocation.
+`MockSpot` subclasses can also enable _automatic service tracking_ support by setting the `autotrack` class attribute.
+When `autotrack` is `True`, all gRPC service stub implementations, built-in, user-defined, or deferred, will be decorated
+to track the number of calls and all the requests served. Note this can have a substantial impact on memory usage over time.
+It can also affect streamed services timing, as streamed service requests are collected in full before service invocation.
 
 ```python
 import concurrent.futures
@@ -253,10 +262,11 @@ but uses no built-in mock and disables both automatic service specification and 
 
 # Fixtures
 
-Fixtures are `pytest.fixture`s built around mocks. Decorating a mock class with the `spot_wrapper.testing.fixture` function turns it into a fixture.
-When requested by a test, the fixture will start a gRPC server in a background thread to serve mocked services for as long as it remains in scope.
-This gRPC server will listen at a unique `address` and `port`, both of which are made available as fixture attributes. The mock itself will be available
-as an `api` fixture attribute.
+Fixtures are [`pytest.fixture`](https://docs.pytest.org/en/stable/explanation/fixtures.html)s built around mocks. These fixtures are essentially
+context that tests may request. Decorating a mock class with the **`spot_wrapper.testing.fixture`** function turns it into a fixture. When requested
+by a test, the fixture will start a gRPC server in a background thread to serve mocked services for as long as it remains in scope. This gRPC server
+will listen at a unique `address` and `port`, both of which are made available as fixture attributes. A mock class instance will be available as an
+`api` fixture attribute. This is the natural starting point when writing most tests.
 
 ```python
 import logging
@@ -283,10 +293,18 @@ def test_wrapper(simplest_mock):
     assert wrapper.is_valid
 ```
 
+In the above example, a `simplest_mock` fixture is constructed based on `MockSpot`. `test_wrapper` requests this fixture, and thus it will
+get an instance of it when run. That fixture instance can then be used to instantiate an `SpotWrapper`. Note that fixture `address` and `port`
+are passed to the wrapper, as well as the `name` specified in the fixture definition.
+
 **A note about implementation**. Fixtures work with insecure (i.e. non-encrypted) gRPC channels **only**. `spot_wrapper.testing` takes care
-of monkeypatching in-process secure gRPC channels to allow testing  existing code with no provisions for insecure gRPC channels (such as the
+of monkeypatching in-process secure gRPC channels to allow testing existing code with no provisions for insecure gRPC channels (such as the
 Spot SDK), but it will not (because it cannot) do this for other processes. It is up to the user to ensure an insecure gRPC channel with the
-right address and port number is used.
+right address and port number is used. For instance, if a `spot_wrapper.testing` fixture is used to mock Spot for Python or C++ test code
+directly or indirectly using the Spot SDK and running in a different process, the user will have to (a) take care of propagating and using
+the fixture address and port number when using the Spot SDK, and (b) ensure the Spot SDK is using insecure gRPC channels (monkey patching it,
+[bypassing proxies](https://github.com/boston-dynamics/spot-cpp-sdk/blob/5a33a7b3fb2310851c7304eb433880a5715dc5f2/cpp/bosdyn/client/robot/robot.cpp#L164-L184)
+and bootstrapping service lookup, or else).
 
 No built-in fixtures are provided, as these are always user-defined.
 
@@ -297,37 +315,122 @@ The usual pattern for testing using `spot_wrapper.testing` machinery is shown be
 ```python
 import logging
 
+import grpc
+import pytest
+from bosdyn.api.manipulation_api_pb2 import (
+    ManipulationApiRequest,
+    ManipulationApiResponse,
+)
+from bosdyn.api.power_pb2 import (
+    PowerCommandRequest,
+    PowerCommandResponse,
+    PowerCommandStatus,
+)
+from bosdyn.api.robot_command_pb2 import RobotCommandResponse
+from bosdyn.api.robot_state_pb2 import PowerState
+
 import spot_wrapper.testing
+from spot_wrapper.testing.fixtures import SpotFixture
 from spot_wrapper.testing.mocks import MockSpot
 from spot_wrapper.wrapper import SpotWrapper
 
+# spot_wrapper.testing.fixture is a pytest.fixture and therefore the same
+# functionality applies e.g. fixture (and thus test) parametrization.
+@spot_wrapper.testing.fixture(ids=["with_arm", "without_arm"], params=[True, False])
+class simple_spot(MockSpot):
+    # Inheriting from spot_wrapper.testing.mocks.MockSpot
+    # takes care of providing enough dummy base services
+    # for SpotWrapper instantiation to be possible.
 
-@spot_wrapper.testing.fixture
-class some_mock(MockSpot):
-    name = "bob"
+    def __init__(self, request) -> None:
+        # Fixture initialization can request other fixtures!
+        super().__init__()
+        if request.param:
+            manipulator_state = self.robot_state.manipulator_state
+            manipulator_state.is_gripper_holding_item = True
 
-    # def secondary dummy services
+    def PowerCommand(self, request: PowerCommandRequest, context: grpc.ServicerContext) -> PowerCommandResponse:
+        # Provide dummy bosdyn.api.PowerService/PowerCommand implementation.
+        response = PowerCommandResponse()
+        power_state = self.robot_state.power_state
+        if request.request == PowerCommandRequest.Request.REQUEST_ON_MOTORS:
+            power_state.motor_power_state = PowerState.MotorPowerState.MOTOR_POWER_STATE_ON
+            response.status = PowerCommandStatus.STATUS_SUCCESS
+        elif request.request == PowerCommandRequest.Request.REQUEST_OFF_MOTORS:
+            power_state.motor_power_state = PowerState.MotorPowerState.MOTOR_POWER_STATE_OFF
+            response.status = PowerCommandStatus.STATUS_SUCCESS
+        else:
+            response.status = PowerCommandStatus.STATUS_INTERNAL_ERROR
+        return response
 
 
-def test_something(some_mock):
-    wrapper = SpotWrapper(
+@pytest.fixture
+def simple_spot_wrapper(simple_spot: SpotFixture) -> SpotWrapper:
+    # Use fixture address and port to instantiate a wrapper as fixture.
+    # The plethora of services that spot_wrapper.testing.mocks.MockSpot
+    # provides dummy implementation for allows this instantiation.
+    return SpotWrapper(
         username="spot",
         password="spot",
-        hostname=some_mock.address,
-        port=some_mock.port,
-        robot_name=some_mock.api.name,
+        hostname=simple_spot.address,
+        port=simple_spot.port,
+        robot_name=simple_spot.api.name,
         logger=logging.getLogger("spot"),
     )
-    assert wrapper.is_valid
 
-    # do something with some_mock.api
+
+def test_wrapper_setup(simple_spot: SpotFixture, simple_spot_wrapper: SpotWrapper) -> None:
+    assert simple_spot_wrapper.is_valid
+
+    ok, message = simple_spot_wrapper.claim()
+    # spot_wrapper.SpotWrapper will succeed to claim because MockSpot can deliver dummy leases,
+    # fake eStops, and so on. These will be served in the background by the fixture gRPC server.
+    assert ok, message
+
+    assert simple_spot_wrapper.id is not None
+    assert simple_spot_wrapper.id.nickname == simple_spot.api.name
+
+    if simple_spot_wrapper.has_arm():
+        # bosdyn.api.ManipulationApiService/ManipulationApi implementation is
+        # automatically specified, so a response can be provided in advance.
+        request = ManipulationApiRequest()
+        request.pick_object.frame_name = "gripper"
+        request.pick_object.object_rt_frame.x = 1.0
+
+        response = ManipulationApiResponse()
+        response.manipulation_cmd_id = 1
+        simple_spot.api.ManipulationApi.future.returns(response)
+
+        ok, message, command_id = simple_spot_wrapper.manipulation_command(request)
+        # spot_wrapper.SpotWrapper will succeed in manipulating the emulated gripper
+        # because a successful response has been specified in advance, which will be
+        # served in the background once the request comes along.
+        assert ok and response.manipulation_cmd_id == command_id, message
+
+    assert not simple_spot_wrapper.check_is_powered_on()
+    assert simple_spot_wrapper.toggle_power(True)
+    # spot_wrapper.SpotWrapper will succeed in toggling power because the fixture
+    # implementation of the bosdyn.api.PowerService/PowerCommand will serve the
+    # request.
+
+    # bosdyn.api.RobotCommandService/RobotCommand implementation is
+    # automatically specified, so a response can be provided in advance.
+    response = RobotCommandResponse()
+    response.status = RobotCommandResponse.Status.STATUS_OK
+    simple_spot.api.RobotCommand.future.returns(response)
+    ok, message = simple_spot_wrapper.sit()
+    # SpotWrapper will succeed in sitting Spot because a successful response
+    # has been specified in advanced, which will be served in the background
+    # once the request comes along.
+    assert ok, message
 ```
 
 Using `MockSpot` for the fixture takes care of initialization exchanges. User-defined mock services, defined locally or separately as
-a mock of its own to enable reuse, can take care of the exchanges that are secondary to (but often required for) the test. The actual
-test is carried out through deferred mock services, tying the flow of gRPC exchanges to the execution path of the test.
+a mock of its own to enable reuse, can take care of the exchanges that are secondary to but often required by the test. The actual
+test is carried out through deferred mock services, tying the flow of gRPC exchanges to the execution path of the test. Since `SpotWrapper`
+is mostly synchronous, service responses (or failure) must be typically specified in advanced.
 
 # Reference
 
-For further information, refere to the [`spot_wrapper.testing`](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing)
+For further information, refer  to the [`spot_wrapper.testing`](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing)
 codebase and documentation.
