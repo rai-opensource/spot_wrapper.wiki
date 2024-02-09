@@ -1,4 +1,4 @@
-The [**`spot_wrapper.testing`**](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing) submodule
+The [**`spot_wrapper.testing`**](https://github.com/bdaiinstitute/spot_wrapper/tree/main/spot_wrapper/testing) subpackage
 offers `pytest` compatible machinery to test [Spot SDK](https://github.com/boston-dynamics/spot-sdk) usage.
 
 At its core, this machinery is nothing but mocks and fixtures: mocks of Spot [gRPC](https://grpc.io) services, and
