@@ -224,7 +224,7 @@ requests will be handled.
 Instances of `MockSpot` (and `MockSpot` subclasses) thus cover all Spot services with a mixture of built-in, user-defined, and deferred
 implementations. Note that it is up to the user to handle deferred service requests in a timely manner. Failing to do so may result
 in unexpected and potentially indefinite hangs (e.g. if the Spot SDK is blocked waiting on a service response for a service request
-that was left unhandled).
+that was left unhandled). In the example below, the server will just queue `RobotCommand` service calls (blocking threads in its thread pool), as we haven't specified how to handle them. Upon termination and during mock cleanup, a warning will be emitted to notify us about this.
 
 ```python
 import concurrent.futures
@@ -279,7 +279,7 @@ def main() -> None:
         with MyMockSpot() as mock:
             mock.add_to(server)
             server.start()
-            server.wait_for_termination()  # no deferred RobotCommand service request will be handled now
+            server.wait_for_termination()
     finally:
         print(f"RobotCommand service invoked {mock.RobotCommand.num_calls} times with", mock.RobotCommand.requests)
 
