@@ -23,11 +23,12 @@ class some_spot(MockSpot):
 
 def test_wrapper(some_spot):
     simple_spot_wrapper = SpotWrapper(
+        robot_name=some_spot.api.name,
         username="spot",
         password="spot",
         hostname=some_spot.address,
         port=some_spot.port,
-        robot_name=some_spot.api.name,
+        cert_resource_glob=str(simple_spot.certificate_path),
         logger=logging.getLogger("spot"),
     )
     assert simple_spot_wrapper.is_valid
@@ -90,7 +91,7 @@ if __name__ == "__main__":
 ```
 
 In the above example, `bosdyn.api.robot_id_service_pb2_grpc.RobotIdServiceServicer` is subclassed to implement the
-`GetRobotId` method. When run, this script will instantiate a gRPC server over an insecure channel, add a `MockRobotIdService`
+`GetRobotId` method. When run, this script will instantiate a gRPC server over an insecure channel (for simplicity's sake), add a `MockRobotIdService`
 instance to that server, and spin on it until the program is terminated.  The gRPC server will serve all calls to the robot id service by running this mock implementation and returning that the robot has ID "1234567890".
 
 By mocking Spot gRPC services in this way, a complete Spot robot can be emulated, but that would require writing hundreds of such functions. 
@@ -148,7 +149,7 @@ In the above example, `MockAnyRobotService` subclasses `bosdyn.api.time_sync_ser
 to implement the `TimeSyncUpdate` method, but it also subclasses the `MockRobotIdService` and `MockRobotStateService` classes
 that the `spot_wrapper.testing.mocks` subpackage already provides, implementing `GetRobotId`, `GetRobotState`, `GetRobotMetrics`,
 `GetRobotHardwareConfiguration`, and `GetRobotLinkModel` methods. When run, this script will instantiate a gRPC server over an
-insecure channel, add a `MockAnyRobotService` instance to that server, and spin on it until the program is terminated.
+insecure channel (for simplicity's sake), add a `MockAnyRobotService` instance to that server, and spin on it until the program is terminated.
 
 ## Spot mocks
 
@@ -295,9 +296,9 @@ but uses no built-in mock and disables both automatic service specification and 
 
 # Setting up a Full SpotWrapper Instance in a Test
 
-The above examples show how to create a gRPC server that can pretend to be Spot.  For full testing, we also need to stand up a `SpotWrapper` instance that communicates with this gRPC server.  Unfortunately, the internals of the Spot client SDK expect the gRPC channels to be secured channels when they try to connect to them while our mock Spot is using insecure channels.  We can fix this for the testing case by taking advantage of the fact that `pytest` allows us to redirect functions via what's known as "monkeypatching".  So we created a pytest fixture that redirects all calls asking for the creation of a secure gRPC channel to a call asking for the creating of an insecure gRPC channel.  This allows us to use all of the normal Spot SDK `bosdyn-client` functionality, but does require that all interaction with our mock Spot be through pytest.
+The above examples show how to create a gRPC server that can almost pretend to be Spot.  Full Spot emulation, however, requires secure gRPC channels and domain impersonation. We will also need a `SpotWrapper` instance, wrapping Spot SDK gRPC calls.
 
-Thus the easiest way to create a `SpotWrapper` and a pretend spot it can talk to is to inherit from `MockSpot` and decorate that class inheritance as a spot testing fixture.  Through [`pytest.fixture`](https://docs.pytest.org/en/stable/explanation/fixtures.html)s this takes care of both creating a `MockSpot` in the background that we can talk to over `gRPC` and "monkeypatching" all requests for secure `gRPC` channels to insecure ones.  This allows us to instantiate a `SpotWrapper` in a test:
+The easiest way to do this is to define a `spot_wrapper.testing` fixture that inherits from `MockSpot`. These fixtures are [`pytest.fixture`](https://docs.pytest.org/en/stable/explanation/fixtures.html)s that take care of both instantiating your `MockSpot` subclass and adding it to a gRPC server running in the background. This gRPC server will be configured with self-signed SSL certificates included in the `spot_wrapper.testing` subpackage for testing purposes. All information necessary to establish the connection is then exposed as fixture attributes to aid `SpotWrapper` instantiation.
 
 ```python
 import logging
@@ -314,11 +315,12 @@ class simplest_mock(MockSpot):
 
 def test_wrapper(simplest_mock):
     wrapper = SpotWrapper(
+        robot_name=simplest_mock.api.name,
         username="spot",
         password="spot",
         hostname=simplest_mock.address,
         port=simplest_mock.port,
-        robot_name=simplest_mock.api.name,
+        cert_resource_glob=str(simplest_spot.certificate_path),
         logger=logging.getLogger("spot"),
     )
     assert wrapper.is_valid
@@ -355,11 +357,12 @@ class simplest_mock(MockSpot):
 
 def test_wrapper(simplest_mock):
     wrapper = SpotWrapper(
+        robot_name=simplest_mock.api.name,
         username="spot",
         password="spot",
         hostname=simplest_mock.address,
         port=simplest_mock.port,
-        robot_name=simplest_mock.api.name,
+        cert_resource_glob=str(simplest_spot.certificate_path),
         logger=logging.getLogger("spot"),
     )
     assert wrapper.is_valid
@@ -419,11 +422,12 @@ class simple_spot(MockSpot):
 @pytest.fixture
 def simple_spot_wrapper(simple_spot: SpotFixture) -> SpotWrapper:
     return SpotWrapper(
+        robot_name=simple_spot.api.name,
         username="spot",
         password="spot",
         hostname=simple_spot.address,
         port=simple_spot.port,
-        robot_name=simple_spot.api.name,
+        cert_resource_glob=str(simple_spot.certificate_path),
         logger=logging.getLogger("spot"),
     )
 
@@ -461,7 +465,7 @@ def test_power_on(simple_spot: SpotFixture, simple_spot_wrapper: SpotWrapper) ->
     assert simple_spot_wrapper.check_is_powered_on()
 ```
 
-Let's break that up. First, a `spot_wrapper.testing.fixture` named `simple_splot` is defined. It is based on `MockSpot`, which means that all Spot
+Let's break that up. First, a `spot_wrapper.testing.fixture` named `simple_spot` is defined. It is based on `MockSpot`, which means that all Spot
 services will be mocked. Since a `spot_wrapper.testing.fixture` is a `pytest.fixture`, the same functionality can be leveraged. Here, the fixture is
 [parametrized](https://docs.pytest.org/en/stable/how-to/fixtures.html#fixture-parametrize) on gripper availability. It relies on the `robot_state`
 attribute that the built-in robot state service mock exposes mutate state. The fixture is also configured (by omission) to be
@@ -498,17 +502,18 @@ In addition to built-in and deferred mock services, the fixture defines a mock o
 ```
 
 A second fixture, `simple_spot_wrapper`, is defined to encapsulate the wrapper instantiation. It requests the `simple_spot`
-fixture to forward address, port, and name to the wrapper. This will ensure that wrapper and fixture are connected.
+fixture to forward address, port, self-signed [CA root certificate](https://en.wikipedia.org/wiki/Root_certificate), and robot name to the wrapper. This will ensure that wrapper and fixture are connected.
 
 ```python
 @pytest.fixture
 def simple_spot_wrapper(simple_spot: SpotFixture) -> SpotWrapper:
     return SpotWrapper(
+        robot_name=simple_spot.api.name,
         username="spot",
         password="spot",
         hostname=simple_spot.address,
         port=simple_spot.port,
-        robot_name=simple_spot.api.name,
+        cert_resource_glob=str(simple_spot.certificate_path),
         logger=logging.getLogger("spot"),
     )
 ```
